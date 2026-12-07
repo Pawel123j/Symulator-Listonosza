@@ -1,0 +1,139 @@
+name: Android (Unity)
+
+# EditMode + PlayMode tests, a test APK (Actions artifact) and one shift played on an Android
+# emulator. Needs a Unity licence in repository secrets (Settings -> Secrets and variables ->
+# Actions): UNITY_EMAIL + UNITY_PASSWORD and either UNITY_LICENSE (Personal, contents of the
+# .ulf file) or UNITY_SERIAL (Pro/Plus). Without them every Unity job is skipped with a warning
+# that names the missing secrets.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+  UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+  UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+  UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+
+jobs:
+  licence:
+    name: Unity licence present
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - id: check
+        shell: bash
+        run: |
+          missing=()
+          [ -n "$UNITY_EMAIL" ] || missing+=("UNITY_EMAIL")
+          [ -n "$UNITY_PASSWORD" ] || missing+=("UNITY_PASSWORD")
+          if [ -z "$UNITY_LICENSE" ] && [ -z "$UNITY_SERIAL" ]; then
+            missing+=("UNITY_LICENSE (Personal .ulf) or UNITY_SERIAL (Pro)")
+          fi
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "Unity licence secrets found." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            msg="Unity tests, APK build and emulator run SKIPPED - missing repository secrets: ${missing[*]}"
+            echo "::warning::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  unity-tests:
+    name: EditMode + PlayMode
+    needs: licence
+    if: needs.licence.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-tests-${{ hashFiles('Packages/packages-lock.json', 'Packages/manifest.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: Library-tests-
+      - uses: game-ci/unity-test-runner@v4
+        id: tests
+        with:
+          testMode: all
+          artifactsPath: test-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unity-test-results
+          path: ${{ steps.tests.outputs.artifactsPath }}
+          if-no-files-found: warn
+
+  build-apk:
+    name: Test APK
+    needs: unity-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Free disk space for the Android editor image
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-android-${{ hashFiles('Packages/packages-lock.json', 'Packages/manifest.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: Library-android-
+      - uses: game-ci/unity-builder@v4
+        with:
+          targetPlatform: Android
+          buildName: Listonosz
+          buildMethod: Listonosz.EditorTools.MobileBuild.BuildAndroid
+          androidExportType: androidPackage
+      - name: Check the APK
+        run: |
+          ls -la build/Android
+          test -s build/Android/Listonosz.apk
+          sha256sum build/Android/Listonosz.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Listonosz-test-apk
+          path: build/Android/Listonosz.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  emulator-shift:
+    name: One shift on an Android emulator
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Listonosz-test-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash .github/scripts/emulator-shift.sh apk/Listonosz.apk emulator-proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-shift-proof
+          path: emulator-proof
+          if-no-files-found: warn

@@ -45,6 +45,7 @@ internal static class Program
         Run("S1 Channels: scene loaded, unloaded, loaded again -> same listener count, one reaction per event", S1_SceneReentry);
         Run("S2 Channels: object disabled and re-enabled inside the scene -> no extra listener", S2_DisableEnable);
         Run("S3 Channels: three re-entries in a row -> count stays flat", S3_ManyReentries);
+        Run("L1 Log trail of one shift (read from logcat by the Android emulator smoke test)", L1_ShiftLogTrail);
         Run("M1 Build manifest (synthetic): single enabled scene = MobileBuild scene -> ok", M1_SyntheticConsistent);
         Run("M2 Build manifest (synthetic): another scene first / disabled / stale guid -> reported", M2_SyntheticMismatch);
         Run("M3 Build manifest (this repo): entry scene = MobileBuild.ScenePath, file and guid match", M3_RepoManifest);
@@ -580,6 +581,32 @@ internal static class Program
         Eq("MobileBuild points to a missing scene", "scene file missing: Assets/S/Gone.unity",
             BuildManifestCheck.Verdict(SynthManifest((1, "Assets/S/Gone.unity", "aaaa")),
                 "const string ScenePath = \"Assets/S/Gone.unity\";", SynthFiles));
+    }
+
+    private static void L1_ShiftLogTrail()
+    {
+        // The emulator job in .github/workflows/android.yml plays one shift on the real APK and
+        // waits for exactly these logcat lines, in this order. Keep the prefixes in sync.
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        FakeEngine.Logs.Clear();
+        FakeEngine.Tick(0f);
+
+        Press(); // briefing -> work
+        Eq("state after tap", GameState.Working, f.Loop.State);
+        Eq("one 'work started' line", 1, FakeEngine.Logs.FindAll(l => l.StartsWith("[Listonosz] Praca rozpoczeta")).Count);
+
+        Press(); // a tap while working must not log a second start
+        Eq("still one 'work started' line", 1, FakeEngine.Logs.FindAll(l => l.StartsWith("[Listonosz] Praca rozpoczeta")).Count);
+
+        FakeEngine.Tick(61f); // the shift runs out with nothing delivered
+        Eq("state after timeout", GameState.DayEnd, f.Loop.State);
+        int start = FakeEngine.Logs.FindIndex(l => l.StartsWith("[Listonosz] Praca rozpoczeta"));
+        int end = FakeEngine.Logs.FindIndex(l => l.StartsWith("[Listonosz] Koniec dnia."));
+        Eq("'work started' logged before 'end of day'", true, start >= 0 && end > start);
+        Eq("end of day line", "[Listonosz] Koniec dnia. Zaliczone: 0/2. Wynik: 0.", end >= 0 ? FakeEngine.Logs[end] : null);
+        ExitPlayMode();
     }
 
     private static void M3_RepoManifest()

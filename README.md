@@ -1,6 +1,7 @@
 # Postman Simulator (Symulator Listonosza)
 
 [![Logic tests](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/tests.yml)
+[![Android (Unity)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/android.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **English** · [Polski](README.pl.md)
@@ -52,7 +53,7 @@ Design decisions are recorded in [docs/adr](docs/adr/README.en.md).
 
 `tools/LogicTests` compiles the **real** gameplay scripts against a minimal stand-in of the Unity
 API (lifecycle, in-memory `PlayerPrefs`, simulated input, record-only audio/particles) and checks
-the day loop, deliveries, event-channel subscriptions and the build entry scene — 131 checks in
+the day loop, deliveries, event-channel subscriptions and the build entry scene — 137 checks in
 about 5 seconds. It runs in CI on every push and pull request.
 
 Requirements: .NET SDK 8 (`apt install dotnet-sdk-8.0` or `winget install Microsoft.DotNet.SDK.8`).

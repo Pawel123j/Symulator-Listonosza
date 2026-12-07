@@ -1,5 +1,7 @@
+using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
@@ -23,13 +25,18 @@ namespace Listonosz.EditorTools
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
 
-            string dir = "Builds";
-            if (!Directory.Exists(dir))
+            // IL2CPP, ARM64 for phones + x86_64 so the same APK runs natively on the CI emulator.
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64;
+            EditorUserBuildSettings.buildAppBundle = false;
+
+            // CI (game-ci/unity-builder) passes -customBuildPath; locally the APK goes to Builds/.
+            string apk = CommandLineValue("-customBuildPath") ?? Path.Combine("Builds", "Listonosz.apk");
+            string dir = Path.GetDirectoryName(apk);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
             {
                 Directory.CreateDirectory(dir);
             }
-
-            string apk = Path.Combine(dir, "Listonosz.apk");
 
             var options = new BuildPlayerOptions
             {
@@ -50,7 +57,25 @@ namespace Listonosz.EditorTools
             else
             {
                 Debug.LogError($"[Listonosz] Build APK NIEUDANY: {summary.result}, bledow: {summary.totalErrors}.");
+                if (Application.isBatchMode)
+                {
+                    EditorApplication.Exit(1); // CI must see a failed build as a failed job
+                }
             }
+        }
+
+        private static string CommandLineValue(string name)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return args[i + 1];
+                }
+            }
+
+            return null;
         }
     }
 }
