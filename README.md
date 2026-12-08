@@ -1,7 +1,7 @@
 # Postman Simulator (Symulator Listonosza)
 
 [![Logic tests](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: All rights reserved](https://img.shields.io/badge/license-All%20rights%20reserved-red.svg)](LICENSE)
 
 **English** · [Polski](README.pl.md)
 
@@ -101,4 +101,4 @@ Android build: menu **Listonosz → Build APK (Android)** or batch mode, see
 
 ## License
 
-[MIT](LICENSE)
+All rights reserved. © 2026 Paweł Jankowicz. No use, copying, modification or distribution without written permission. See [LICENSE](LICENSE).

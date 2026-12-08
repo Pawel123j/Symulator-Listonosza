@@ -128,4 +128,4 @@ Patrz [docs/adr](docs/adr/README.md).
 
 ## Licencja
 
-[MIT](LICENSE)
+Wszelkie prawa zastrzeżone. © 2026 Paweł Jankowicz. Bez pisemnej zgody autora nie wolno używać, kopiować, modyfikować ani rozpowszechniać kodu. Szczegóły: [LICENSE](LICENSE).
