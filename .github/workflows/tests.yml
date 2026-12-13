@@ -21,3 +21,21 @@ jobs:
           dotnet-version: 8.0.x
       - name: Run headless logic tests
         run: dotnet run --project tools/LogicTests
+      - name: Reject tracked signing files and Unity licenses
+        run: |
+          python3 -I - <<'PY'
+          import subprocess
+          from pathlib import PurePosixPath
+
+          restricted = {".keystore", ".jks", ".p12", ".pfx", ".mobileprovision", ".p8", ".key", ".ulf"}
+
+          def restricted_path(path):
+              return PurePosixPath(path).suffix.lower() in restricted
+
+          assert restricted_path("example/Development.JKS")
+          assert restricted_path("nested/test.keystore")
+          assert not restricted_path("Assets/Settings.asset")
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          if any(restricted_path(p.decode("utf-8", "surrogateescape")) for p in tracked if p):
+              raise SystemExit("Remove signing material or license files from the change.")
+          PY
