@@ -185,6 +185,7 @@ namespace Listonosz.Gameplay
 
             _timeRemaining = dayDurationSeconds;
             SetState(GameState.Working);
+            Debug.Log($"[Listonosz] Praca rozpoczeta - czas: {dayDurationSeconds:0}s.", this);
         }
 
         /// <summary>Kończy dzień: niedostarczone oznacza jako nieudane i pokazuje podsumowanie.</summary>
