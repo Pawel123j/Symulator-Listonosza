@@ -18,7 +18,7 @@ namespace Listonosz.UI
         [SerializeField] private DeliveryEventChannelSO onFailed;
 
         [Header("Wyswietlanie")]
-        [Tooltip("Cel dnia do pokazania na ekranach (0 = nie pokazuj liczby celu).")]
+        [Tooltip("Cel dnia do pokazania, gdy nie ma pętli dnia (z pętlą cel bierze się z GameLoopManager.Goal).")]
         [Min(0)]
         [SerializeField] private int dailyGoalDisplay = 0;
 
@@ -105,6 +105,17 @@ namespace Listonosz.UI
 
             switch (_state)
             {
+                case GameState.DayStart when loop != null:
+                    _overlay.SetActive(true);
+                    _text.text = DayScreenText.Briefing(loop.DayDatabase, loop.Goal, loop.DayDuration, loop.BestScore);
+                    break;
+
+                case GameState.DayEnd when loop != null:
+                    _overlay.SetActive(true);
+                    _text.text = DayScreenText.Summary(loop.LastReport);
+                    break;
+
+                // Bez pętli dnia (np. scena testowa) — prosty wariant z licznikami z kanałów.
                 case GameState.DayStart:
                     _overlay.SetActive(true);
                     _text.text = "DZIEN PRACY\n\n"
@@ -121,23 +132,9 @@ namespace Listonosz.UI
                     string delivered = dailyGoalDisplay > 0
                         ? $"Dostarczone: {_completed} / {dailyGoalDisplay}"
                         : $"Dostarczone: {_completed}";
-                    string scoreLine = loop != null
-                        ? $"\nWYNIK: {loop.Score}\nGWIAZDKI: {Stars(loop.StarRating)}\nREKORD: {loop.BestScore}"
-                        : string.Empty;
-                    _text.text = $"KONIEC DNIA\n\n{delivered}\nNieudane: {_failed}{scoreLine}\n\n"
+                    _text.text = $"KONIEC DNIA\n\n{delivered}\nNieudane: {_failed}\n\n"
                                  + "Dotknij ekran / [Enter], aby zaczac nowy dzien.";
                     break;
-            }
-        }
-
-        private static string Stars(int count)
-        {
-            switch (Mathf.Clamp(count, 0, 3))
-            {
-                case 3: return "***";
-                case 2: return "**";
-                case 1: return "*";
-                default: return "-";
             }
         }
 
@@ -173,7 +170,7 @@ namespace Listonosz.UI
 
             _text = textGo.AddComponent<Text>();
             _text.font = font;
-            _text.fontSize = 40;
+            _text.fontSize = 34;
             _text.color = Color.white;
             _text.alignment = TextAnchor.MiddleCenter;
             _text.horizontalOverflow = HorizontalWrapMode.Overflow;

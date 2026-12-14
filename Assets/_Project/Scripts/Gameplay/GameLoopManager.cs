@@ -29,6 +29,11 @@ namespace Listonosz.Gameplay
         [Tooltip("Czy od razu przejść do pracy, pomijając ekran startu.")]
         [SerializeField] private bool autoStartWork = false;
 
+        [Tooltip("Ile sekund ekran briefingu/podsumowania ignoruje dotyk (chroni przed przypadkowym " +
+                 "pominięciem wyniku tapem z rozgrywki). Enter/Start działają od razu.")]
+        [Min(0f)]
+        [SerializeField] private float tapAdvanceDelaySeconds = 0.75f;
+
         [Header("Kanały")]
         [SerializeField] private DeliveryEventChannelSO onCompleted;
         [SerializeField] private GameStateEventChannelSO onStateChanged;
@@ -43,7 +48,14 @@ namespace Listonosz.Gameplay
         private int _combo;
         private int _bestScore;
         private float _timeRemaining;
+        private float _stateAge;
+        private int _baseScore;
+        private int _timeBonus;
+        private int _comboBonus;
+        private int _maxCombo;
+        private DayReport _lastReport;
         private InputAction _advanceAction;
+        private InputAction _tapAdvanceAction;
 
         /// <summary>Bieżący stan dnia.</summary>
         public GameState State => _state;
@@ -66,6 +78,15 @@ namespace Listonosz.Gameplay
 
         /// <summary>Całkowity czas dnia w sekundach.</summary>
         public float DayDuration => dayDurationSeconds;
+
+        /// <summary>Baza przesyłek bieżącego dnia (do briefingu).</summary>
+        public DeliveryDatabaseSO DayDatabase => dayDatabase;
+
+        /// <summary>Podsumowanie ostatniego zakończonego dnia (ważne w stanie DayEnd).</summary>
+        public DayReport LastReport => _lastReport;
+
+        /// <summary>Czy tap/klik przejdzie dalej z briefingu lub podsumowania (po krótkiej blokadzie).</summary>
+        public bool CanAdvanceByTap => _state != GameState.Working && _stateAge >= tapAdvanceDelaySeconds;
 
         public int StarRating
         {
@@ -99,8 +120,12 @@ namespace Listonosz.Gameplay
             _advanceAction.AddBinding("<Keyboard>/enter");
             _advanceAction.AddBinding("<Keyboard>/numpadEnter");
             _advanceAction.AddBinding("<Gamepad>/start");
-            _advanceAction.AddBinding("<Pointer>/press"); // tap/klik — ekrany dnia na mobile
             _advanceAction.performed += OnAdvance;
+
+            // Tap/klik — ekrany dnia na mobile. Osobna akcja, bo działa dopiero po tapAdvanceDelaySeconds.
+            _tapAdvanceAction = new InputAction("AdvanceTap", InputActionType.Button);
+            _tapAdvanceAction.AddBinding("<Pointer>/press");
+            _tapAdvanceAction.performed += OnTapAdvance;
         }
 
         private void OnEnable()
@@ -111,6 +136,7 @@ namespace Listonosz.Gameplay
             }
 
             _advanceAction?.Enable();
+            _tapAdvanceAction?.Enable();
         }
 
         private void OnDisable()
@@ -121,6 +147,7 @@ namespace Listonosz.Gameplay
             }
 
             _advanceAction?.Disable();
+            _tapAdvanceAction?.Disable();
         }
 
         private void OnDestroy()
@@ -130,6 +157,14 @@ namespace Listonosz.Gameplay
                 _advanceAction.performed -= OnAdvance;
                 _advanceAction.Dispose();
             }
+
+            if (_tapAdvanceAction != null)
+            {
+                _tapAdvanceAction.performed -= OnTapAdvance;
+                _tapAdvanceAction.Dispose();
+            }
+
+            MobileInput.MovementLocked = false;
         }
 
         private void Start()
@@ -139,6 +174,7 @@ namespace Listonosz.Gameplay
 
         private void Update()
         {
+            _stateAge += Time.deltaTime;
             if (_state != GameState.Working)
             {
                 return;
@@ -163,6 +199,10 @@ namespace Listonosz.Gameplay
             _completed = 0;
             _score = 0;
             _combo = 0;
+            _baseScore = 0;
+            _timeBonus = 0;
+            _comboBonus = 0;
+            _maxCombo = 0;
             _timeRemaining = dayDurationSeconds;
             SetState(GameState.DayStart);
 
@@ -196,17 +236,24 @@ namespace Listonosz.Gameplay
                 return;
             }
 
+            int failedInBag = 0;
             if (deliveryService != null)
             {
+                failedInBag = deliveryService.CarriedCount;
                 deliveryService.FailAllCarried();
             }
 
-            if (_score > _bestScore)
+            bool newBest = _score > _bestScore;
+            if (newBest)
             {
                 _bestScore = _score;
                 PlayerPrefs.SetInt(BestScoreKey, _bestScore);
                 PlayerPrefs.Save();
             }
+
+            _lastReport = new DayReport(dayDatabase != null ? dayDatabase.DayLabel : string.Empty, Goal, _completed,
+                failedInBag, _score, _baseScore, _timeBonus, _comboBonus, _maxCombo, _bestScore, newBest,
+                StarRating, _timeRemaining, dayDurationSeconds);
 
             SetState(GameState.DayEnd);
             Debug.Log($"[Listonosz] Koniec dnia. Zaliczone: {_completed}/{Goal}. Wynik: {_score}.", this);
@@ -221,10 +268,14 @@ namespace Listonosz.Gameplay
 
             _completed++;
             _combo++;
+            _maxCombo = Mathf.Max(_maxCombo, _combo);
 
             int baseScore = ScoreFor(delivery);
             int timeBonus = Mathf.RoundToInt(_timeRemaining * 0.25f);
             int comboBonus = Mathf.Min((_combo - 1) * 25, 150);
+            _baseScore += baseScore;
+            _timeBonus += timeBonus;
+            _comboBonus += comboBonus;
             _score += baseScore + timeBonus + comboBonus;
 
             if (Goal > 0 && _completed >= Goal)
@@ -248,6 +299,14 @@ namespace Listonosz.Gameplay
             }
         }
 
+        private void OnTapAdvance(InputAction.CallbackContext ctx)
+        {
+            if (CanAdvanceByTap)
+            {
+                OnAdvance(ctx);
+            }
+        }
+
         private void OnAdvance(InputAction.CallbackContext _)
         {
             switch (_state)
@@ -268,6 +327,12 @@ namespace Listonosz.Gameplay
                 deliveryService.InteractionsEnabled = next == GameState.Working;
             }
 
+            // Poza pracą listonosz stoi; palec trzymany w chwili zmiany (tap zamykający briefing, joystick
+            // przy końcu czasu) nie może przenieść się do kolejnego ekranu jako ruch ani interakcja.
+            MobileInput.MovementLocked = next != GameState.Working;
+            MobileInput.IgnoreHeldTouches();
+
+            _stateAge = 0f;
             _state = next;
             onStateChanged?.Raise(next);
         }

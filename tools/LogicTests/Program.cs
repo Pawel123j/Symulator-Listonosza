@@ -6,6 +6,7 @@
 // Run:  dotnet run --project tools/LogicTests      -> exit code 0 when every check passes.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Listonosz.Core;
 using Listonosz.Data;
@@ -46,6 +47,18 @@ internal static class Program
         Run("S2 Channels: object disabled and re-enabled inside the scene -> no extra listener", S2_DisableEnable);
         Run("S3 Channels: three re-entries in a row -> count stays flat", S3_ManyReentries);
         Run("L1 Log trail of one shift (read from logcat by the Android emulator smoke test)", L1_ShiftLogTrail);
+        Run("G1 Day screens: a tap is ignored for 0.75 s after briefing/summary appear; Enter works at once", G1_TapAdvanceGuard);
+        Run("G2 Day screens: movement locked on briefing and summary, free while working", G2_MovementLock);
+        Run("G3 Summary report: goal reached -> score breakdown, stars, new record; weaker day keeps the record", G3_ReportGoalReached);
+        Run("G4 Summary report: time ran out with a parcel in the bag", G4_ReportTimeout);
+        Run("G5 Briefing text: day, goal, time, record, stops (urgent marked, list capped)", G5_BriefingText);
+        Run("G6 Summary text: outcome, breakdown, record line; Polish plural and clock helpers", G6_SummaryText);
+        Run("N1 Notice: pick-up, wrong address and delivery are told to the player (not only the Console)", N1_Notices);
+        Run("T1 Touch: left half = floating joystick, scaled by radius, capped at 1, released on lift", T1_TouchJoystick);
+        Run("T2 Touch: right-half tap queues exactly one interaction", T2_TouchTap);
+        Run("T3 Touch: second left finger does not steal the joystick; vanished finger releases it", T3_TouchSecondFinger);
+        Run("T4 Touch: the tap that closes the briefing does not also pick up parcels; next tap does", T4_BriefingTapDoesNotInteract);
+        Run("T5 Touch: joystick held when the day ends stops moving and stays ignored until lifted", T5_HeldJoystickAtDayEnd);
         Run("M1 Build manifest (synthetic): single enabled scene = MobileBuild scene -> ok", M1_SyntheticConsistent);
         Run("M2 Build manifest (synthetic): another scene first / disabled / stale guid -> reported", M2_SyntheticMismatch);
         Run("M3 Build manifest (this repo): entry scene = MobileBuild.ScenePath, file and guid match", M3_RepoManifest);
@@ -618,6 +631,329 @@ internal static class Program
             BuildManifestCheck.EntryScene(BuildManifestCheck.ParseManifest(manifest))?.Path);
         Eq("MobileBuild.ScenePath", "Assets/_Project/Scenes/Playground.unity", BuildManifestCheck.MobileBuildScenePath(source));
         Eq("verdict", "ok", BuildManifestCheck.Verdict(manifest, source, BuildManifestCheck.ReadRepo));
+    }
+
+    // ------------------------------------------------------------------ G: day screens and summary
+
+    private static void TapScreen() => InputAction.Simulate("<Pointer>/press");
+
+    private static void G1_TapAdvanceGuard()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        FakeEngine.Tick(0f);
+
+        TapScreen();
+        Eq("tap at once on the briefing is ignored", GameState.DayStart, f.Loop.State);
+        FakeEngine.Tick(0.5f);
+        TapScreen();
+        Eq("still ignored after 0.5 s", GameState.DayStart, f.Loop.State);
+        FakeEngine.Tick(0.3f);
+        Eq("CanAdvanceByTap after 0.8 s", true, f.Loop.CanAdvanceByTap);
+        TapScreen();
+        Eq("tap after 0.8 s starts work", GameState.Working, f.Loop.State);
+        Eq("CanAdvanceByTap while working", false, f.Loop.CanAdvanceByTap);
+
+        Interact(f, f.PickupPos);
+        Interact(f, f.TargetAPos);
+        Interact(f, f.TargetBPos);
+        Eq("day ended by goal", GameState.DayEnd, f.Loop.State);
+        TapScreen(); // a frantic tap from gameplay lands on the summary
+        Eq("summary not skipped by an immediate tap", GameState.DayEnd, f.Loop.State);
+        FakeEngine.Tick(1f);
+        TapScreen();
+        Eq("tap after the delay -> next briefing", GameState.DayStart, f.Loop.State);
+
+        Press();
+        Eq("Enter needs no delay", GameState.Working, f.Loop.State);
+        ExitPlayMode();
+    }
+
+    private static void G2_MovementLock()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Eq("unlocked before any day (scene without a loop moves freely)", false, MobileInput.MovementLocked);
+        Fixture f = Fixture.Build();
+        FakeEngine.Tick(0f);
+        Eq("briefing: locked", true, MobileInput.MovementLocked);
+        Press();
+        Eq("working: unlocked", false, MobileInput.MovementLocked);
+        FakeEngine.Tick(61f);
+        Eq("summary: locked", true, MobileInput.MovementLocked);
+        ExitPlayMode();
+        EnterPlayMode();
+        Eq("next play session starts unlocked", false, MobileInput.MovementLocked);
+        ExitPlayMode();
+    }
+
+    private static void G3_ReportGoalReached()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        FakeEngine.Tick(0f);
+        PlayFullDay(f);
+        DayReport r = f.Loop.LastReport;
+        Eq("goal reached", true, r.GoalReached);
+        Eq("delivered/goal", "2/2", $"{r.Delivered}/{r.Goal}");
+        Eq("breakdown base/time/combo", "250/30/25", $"{r.BaseScore}/{r.TimeBonus}/{r.ComboBonus}");
+        Eq("breakdown adds up to the score", r.Score, r.BaseScore + r.TimeBonus + r.ComboBonus);
+        Eq("score", 305, r.Score);
+        Eq("longest streak", 2, r.MaxCombo);
+        Eq("first day sets a new record", true, r.NewBest);
+        Eq("stars", 3, r.Stars);
+        Eq("nothing failed or undelivered", "0/0", $"{r.FailedInBag}/{r.Undelivered}");
+        Eq("day label", "Dzień testowy", r.DayLabel);
+
+        Press(); // next day
+        Press(); // work
+        Interact(f, f.PickupPos);
+        Interact(f, f.TargetBPos); // only P2 (150 + 15)
+        FakeEngine.Tick(61f);
+        DayReport r2 = f.Loop.LastReport;
+        Eq("weaker day: score", 165, r2.Score);
+        Eq("weaker day: no new record", false, r2.NewBest);
+        Eq("weaker day: record kept", 305, r2.BestScore);
+        ExitPlayMode();
+    }
+
+    private static void G4_ReportTimeout()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        FakeEngine.Tick(0f);
+        Press();
+        Interact(f, f.PickupPos);
+        Interact(f, f.TargetAPos);
+        FakeEngine.Tick(61f);
+        DayReport r = f.Loop.LastReport;
+        Eq("goal not reached", false, r.GoalReached);
+        Eq("delivered 1 of 2", "1/2", $"{r.Delivered}/{r.Goal}");
+        Eq("P2 failed in the bag", 1, r.FailedInBag);
+        Eq("undelivered", 1, r.Undelivered);
+        Eq("time left", 0f, r.TimeLeft);
+        Eq("stars", 1, r.Stars);
+        Eq("summary headline", true, Listonosz.UI.DayScreenText.Summary(r).StartsWith("KONIEC DNIA - CZAS MINAL"));
+        ExitPlayMode();
+    }
+
+    private static void G5_BriefingText()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        FakeEngine.Tick(0f);
+        string b = Listonosz.UI.DayScreenText.Briefing(f.Loop.DayDatabase, f.Loop.Goal, f.Loop.DayDuration, f.Loop.BestScore);
+        Eq("headline with day label", true, b.StartsWith("DZIEN PRACY - Dzień testowy\n"));
+        Eq("goal and time", true, b.Contains("Cel: dostarcz 2 przesylki w 1:00."));
+        Eq("no record yet", true, b.Contains("Rekord: jeszcze brak"));
+        Eq("stop P1", true, b.Contains("- P1 -> ul. Kwiatowa 1\n"));
+        Eq("stop P2 marked urgent", true, b.Contains("- P2 -> ul. Kwiatowa 12 [PILNE]"));
+        Eq("controls hint", true, b.Contains(Listonosz.UI.DayScreenText.ControlsHint));
+        Eq("ends with the start hint", true, b.EndsWith(Listonosz.UI.DayScreenText.StartHint));
+        ExitPlayMode();
+
+        EnterPlayMode();
+        Fixture g = Fixture.Build(day: x =>
+        {
+            var list = new List<DeliverySO> { x.P1, null, x.P1 };
+            for (int i = 3; i <= 9; i++) list.Add(Fixture.Parcel("P" + i, x.AddrA, DeliveryPriority.Low));
+            list.Add(Fixture.Parcel("PX", null, DeliveryPriority.Normal));
+            return list;
+        });
+        PlayerPrefs.SetInt("Listonosz.BestScore", 420);
+        string b2 = Listonosz.UI.DayScreenText.Briefing(g.Loop.DayDatabase, 5, 300f, 420);
+        Eq("record shown", true, b2.Contains("Rekord: 420 pkt"));
+        Eq("5 -> 'przesylek', 300 s -> 5:00", true, b2.Contains("Cel: dostarcz 5 przesylek w 5:00."));
+        Eq("9 unique stops: 6 listed + '3 wiecej'", true, b2.Contains("... i 3 wiecej"));
+        Eq("duplicate P1 listed once", 1, b2.Split("- P1 ->").Length - 1);
+        Eq("null slot not listed", false, b2.Contains("- \n"));
+        Eq("no day data -> no stop list, still a goal line", true,
+            Listonosz.UI.DayScreenText.Briefing(null, 1, 59.2f, 0).Contains("Cel: dostarcz 1 przesylke w 1:00."));
+        ExitPlayMode();
+    }
+
+    private static void G6_SummaryText()
+    {
+        var win = new DayReport("Pon", 5, 5, 0, 1234, 600, 500, 134, 5, 1234, true, 3, 125f, 300f);
+        string s = Listonosz.UI.DayScreenText.Summary(win);
+        Eq("headline", true, s.StartsWith("KONIEC DNIA - CEL OSIAGNIETY!"));
+        Eq("delivered line", true, s.Contains("Dostarczone: 5 / 5\n"));
+        Eq("time left 2:05", true, s.Contains("Zostalo czasu: 2:05"));
+        Eq("no undelivered line when all done", false, s.Contains("Niedostarczone"));
+        Eq("breakdown", true, s.Contains("Za przesylki: 600\nPremia za czas: 500\nPremia za serie: 134 (najdluzsza seria: 5)"));
+        Eq("new record flagged", true, s.Contains("WYNIK: 1234  - NOWY REKORD!"));
+        Eq("stars", true, s.Contains("GWIAZDKI: ***"));
+        Eq("ends with the next-day hint", true, s.EndsWith(Listonosz.UI.DayScreenText.NextDayHint));
+
+        var lose = new DayReport("Wt", 5, 2, 1, 300, 200, 60, 40, 2, 1234, false, 1, 0f, 300f);
+        string l = Listonosz.UI.DayScreenText.Summary(lose);
+        Eq("undelivered with bag count", true, l.Contains("Niedostarczone: 3 (w tym w torbie: 1)"));
+        Eq("no record flag", false, l.Contains("NOWY REKORD"));
+        Eq("old record shown", true, l.Contains("REKORD: 1234"));
+        Eq("no time-left line on timeout", false, l.Contains("Zostalo czasu"));
+
+        Eq("plural forms 1,2,4,5,12,22,25,112",
+            "przesylke,przesylki,przesylki,przesylek,przesylek,przesylki,przesylek,przesylek",
+            string.Join(",", new[] { 1, 2, 4, 5, 12, 22, 25, 112 }.Select(Listonosz.UI.DayScreenText.Parcels)));
+        Eq("clock 0 / -3 / 59.5 / 60 / 125", "0:00,0:00,1:00,1:00,2:05",
+            string.Join(",", new[] { 0f, -3f, 59.5f, 60f, 125f }.Select(Listonosz.UI.DayScreenText.Clock)));
+        Eq("stars clamp", "-,*,***", string.Join(",", new[] { -1, 1, 7 }.Select(Listonosz.UI.DayScreenText.Stars)));
+    }
+
+    private static void N1_Notices()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        var notices = new List<string>();
+        f.Service.Notice += notices.Add;
+        FakeEngine.Tick(0f);
+        Press();
+        Interact(f, f.TargetAPos); // nothing carried yet
+        Interact(f, f.PickupPos);
+        Interact(f, f.PickupPos);  // nothing new
+        Interact(f, f.TargetAPos);
+        Interact(f, f.TargetAPos); // wrong point for P2
+        Eq("notices in order", string.Join(" | ", new[]
+        {
+            "Nie masz przesyłki na adres ul. Kwiatowa 1.",
+            "Odebrano 2 przesyłek (w torbie: 2).",
+            "Brak nowych przesyłek do odebrania.",
+            "Dostarczono 'P1' pod ul. Kwiatowa 1. (zaliczone: 1)",
+            "Nie masz przesyłki na adres ul. Kwiatowa 1.",
+        }), string.Join(" | ", notices));
+        ExitPlayMode();
+
+        EnterPlayMode();
+        Fixture g = Fixture.Build();
+        var n2 = new List<string>();
+        g.Service.Notice += n2.Add;
+        Fixture.Set(g.Inventory, "maxItems", 1);
+        FakeEngine.Tick(0f);
+        Press();
+        Interact(g, g.PickupPos);
+        Interact(g, g.PickupPos);
+        Eq("bag limit notices", "Odebrano 1 przesyłek — torba pełna (1). | Torba pełna — najpierw coś doręcz.", string.Join(" | ", n2));
+        ExitPlayMode();
+    }
+
+    // ------------------------------------------------------------------ T: touch controls
+
+    private const float W = 2000f; // screen width in px; left half < 1000
+
+    private static void Frame(TouchRouter r, params (int id, TouchStage stage, float x, float y)[] touches)
+    {
+        r.BeginFrame();
+        foreach (var t in touches) r.Feed(t.id, t.stage, new Vector2(t.x, t.y), W);
+        r.EndFrame();
+    }
+
+    private static void T1_TouchJoystick()
+    {
+        EnterPlayMode();
+        var r = new TouchRouter(140f);
+        Frame(r, (1, TouchStage.Began, 300f, 400f));
+        Eq("joystick active", true, MobileInput.JoystickActive);
+        Eq("origin", "(300, 400)", MobileInput.OriginScreen.ToString());
+        Eq("no move yet", "(0, 0)", MobileInput.Move.ToString());
+        Frame(r, (1, TouchStage.Held, 370f, 400f));
+        Eq("half radius right -> 0.5", "(0.5, 0)", MobileInput.Move.ToString());
+        Frame(r, (1, TouchStage.Held, 300f, 120f));
+        Eq("beyond radius -> capped at length 1", "(0, -1)", MobileInput.Move.ToString());
+        Frame(r, (1, TouchStage.Held, 400f, 500f));
+        Eq("diagonal beyond radius keeps direction", "(0.71, 0.71)", MobileInput.Move.ToString());
+        Eq("no interaction from the left half", false, MobileInput.ConsumeInteract());
+        Frame(r, (1, TouchStage.Ended, 400f, 500f));
+        Eq("lift -> stop", "(0, 0) False", $"{MobileInput.Move} {MobileInput.JoystickActive}");
+        Eq("touch id freed", -1, r.MoveTouchId);
+        ExitPlayMode();
+    }
+
+    private static void T2_TouchTap()
+    {
+        EnterPlayMode();
+        var r = new TouchRouter();
+        Frame(r, (5, TouchStage.Began, 1500f, 300f));
+        Frame(r, (5, TouchStage.Held, 1500f, 300f));
+        Frame(r, (5, TouchStage.Ended, 1500f, 300f));
+        Eq("one tap -> one interaction", true, MobileInput.ConsumeInteract());
+        Eq("...and only one", false, MobileInput.ConsumeInteract());
+        Eq("right half never moves", "(0, 0) False", $"{MobileInput.Move} {MobileInput.JoystickActive}");
+        Frame(r, (6, TouchStage.Began, 1000f, 300f));
+        Eq("exact middle counts as right half", true, MobileInput.ConsumeInteract());
+        ExitPlayMode();
+    }
+
+    private static void T3_TouchSecondFinger()
+    {
+        EnterPlayMode();
+        var r = new TouchRouter(100f);
+        Frame(r, (1, TouchStage.Began, 200f, 200f));
+        Frame(r, (1, TouchStage.Held, 250f, 200f), (2, TouchStage.Began, 600f, 600f));
+        Eq("joystick stays with finger 1", 1, r.MoveTouchId);
+        Eq("move from finger 1 only", "(0.5, 0)", MobileInput.Move.ToString());
+        Frame(r, (1, TouchStage.Held, 250f, 200f), (2, TouchStage.Held, 900f, 600f), (3, TouchStage.Began, 1800f, 100f));
+        Eq("move unchanged by finger 2", "(0.5, 0)", MobileInput.Move.ToString());
+        Eq("tap with joystick held still interacts", true, MobileInput.ConsumeInteract());
+        Frame(r, (2, TouchStage.Held, 900f, 600f));
+        Eq("finger 1 vanished without 'Ended' -> released", "(0, 0) False -1", $"{MobileInput.Move} {MobileInput.JoystickActive} {r.MoveTouchId}");
+        Frame(r, (2, TouchStage.Held, 900f, 600f));
+        Eq("finger 2 (began while joystick taken) does not become the joystick", -1, r.MoveTouchId);
+        ExitPlayMode();
+    }
+
+    private static void T4_BriefingTapDoesNotInteract()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        f.Player.transform.position = f.PickupPos; // player spawns inside the pickup radius
+        var r = new TouchRouter();
+        FakeEngine.Tick(1f); // briefing shown for 1 s
+
+        // One real frame: the Input System fires "press" before any Update, then TouchControls, then DeliveryService.
+        TapScreen();
+        Frame(r, (1, TouchStage.Began, 1500f, 300f));
+        FakeEngine.Tick(0f);
+        Eq("tap closed the briefing", GameState.Working, f.Loop.State);
+        Eq("...but picked nothing up", 0, f.Inventory.Count);
+        Frame(r, (1, TouchStage.Held, 1500f, 300f));
+        Frame(r, (1, TouchStage.Ended, 1500f, 300f));
+        FakeEngine.Tick(0f);
+        Eq("still nothing after the finger lifts", 0, f.Inventory.Count);
+
+        Frame(r, (2, TouchStage.Began, 1500f, 300f));
+        FakeEngine.Tick(0f);
+        Eq("next tap picks up", 2, f.Inventory.Count);
+        ExitPlayMode();
+    }
+
+    private static void T5_HeldJoystickAtDayEnd()
+    {
+        PlayerPrefs.DeleteAll();
+        EnterPlayMode();
+        Fixture f = Fixture.Build();
+        var r = new TouchRouter(100f);
+        FakeEngine.Tick(0f);
+        Press();
+        FakeEngine.Tick(0f); // the thumb lands one frame after the shift started
+        Frame(r, (1, TouchStage.Began, 200f, 200f));
+        Frame(r, (1, TouchStage.Held, 300f, 200f));
+        Eq("walking", "(1, 0)", MobileInput.Move.ToString());
+        FakeEngine.Tick(61f); // time runs out while the thumb is still on the joystick
+        Eq("day ended", GameState.DayEnd, f.Loop.State);
+        Frame(r, (1, TouchStage.Held, 300f, 200f));
+        Eq("held thumb ignored on the summary", "(0, 0) False", $"{MobileInput.Move} {MobileInput.JoystickActive}");
+        Frame(r, (1, TouchStage.Held, 350f, 250f));
+        Eq("...also when it moves", "(0, 0)", MobileInput.Move.ToString());
+        Frame(r, (1, TouchStage.Ended, 350f, 250f));
+        Frame(r, (2, TouchStage.Began, 200f, 200f));
+        Eq("a new touch after lifting works again", true, MobileInput.JoystickActive);
+        ExitPlayMode();
     }
 
     // ------------------------------------------------------------------ helpers
