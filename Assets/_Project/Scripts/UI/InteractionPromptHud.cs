@@ -15,7 +15,14 @@ namespace Listonosz.UI
         [Tooltip("Serwis dostaw (na obiekcie gracza) — źródło bieżącego obiektu w zasięgu.")]
         [SerializeField] private DeliveryService deliveryService;
 
+        [Tooltip("Jak długo (s) widać komunikat po interakcji, np. „Nie masz przesyłki na ten adres\".")]
+        [Min(0.5f)]
+        [SerializeField] private float noticeSeconds = 2.5f;
+
         private Text _label;
+        private IInteractable _current;
+        private string _notice;
+        private float _noticeLeft;
 
         private void Awake() => BuildUi();
 
@@ -24,6 +31,7 @@ namespace Listonosz.UI
             if (deliveryService != null)
             {
                 deliveryService.InteractableChanged += OnInteractableChanged;
+                deliveryService.Notice += OnNotice;
                 OnInteractableChanged(deliveryService.CurrentInteractable);
             }
         }
@@ -33,19 +41,53 @@ namespace Listonosz.UI
             if (deliveryService != null)
             {
                 deliveryService.InteractableChanged -= OnInteractableChanged;
+                deliveryService.Notice -= OnNotice;
             }
         }
 
+        private void Update()
+        {
+            if (_noticeLeft <= 0f)
+            {
+                return;
+            }
+
+            _noticeLeft -= Time.deltaTime;
+            if (_noticeLeft <= 0f)
+            {
+                _notice = null;
+                Refresh();
+            }
+        }
+
+        // Komunikat po interakcji — jedyna informacja zwrotna np. przy błędnym adresie, więc musi być
+        // widoczna na telefonie, a nie tylko w Console.
+        private void OnNotice(string message)
+        {
+            _notice = message;
+            _noticeLeft = noticeSeconds;
+            Refresh();
+        }
+
         private void OnInteractableChanged(IInteractable interactable)
+        {
+            _current = interactable;
+            Refresh();
+        }
+
+        private void Refresh()
         {
             if (_label == null)
             {
                 return;
             }
 
-            _label.text = interactable != null
-                ? $"{interactable.InteractionPrompt}\n(dotknij / E)"
+            string prompt = _current != null
+                ? $"{_current.InteractionPrompt}\n(dotknij prawa strone ekranu / E)"
                 : string.Empty;
+            _label.text = string.IsNullOrEmpty(_notice)
+                ? prompt
+                : (prompt.Length > 0 ? $"{_notice}\n{prompt}" : _notice);
         }
 
         private void BuildUi()
@@ -84,7 +126,7 @@ namespace Listonosz.UI
             rt.anchorMin = new Vector2(0.5f, 0f);
             rt.anchorMax = new Vector2(0.5f, 0f);
             rt.pivot = new Vector2(0.5f, 0f);
-            rt.sizeDelta = new Vector2(700f, 120f);
+            rt.sizeDelta = new Vector2(900f, 160f);
             rt.anchoredPosition = new Vector2(0f, 180f);
 
             _label.text = string.Empty;

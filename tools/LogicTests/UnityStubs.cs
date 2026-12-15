@@ -179,6 +179,8 @@ namespace UnityEngine
             {
                 if (!c.Destroyed) Invoke(c, "Update");
             }
+
+            Time.frameCount++;
         }
 
         /// <summary>Tear down everything (end of a play session / test fixture).</summary>
@@ -241,6 +243,7 @@ namespace UnityEngine
     {
         public static float deltaTime = 0.016f;
         public static float time;
+        public static int frameCount; // advanced at the end of FakeEngine.Tick: calls between ticks belong to the next frame
     }
 
     /// <summary>In-memory PlayerPrefs: isolated synthetic storage, never touches the real registry/files.</summary>
@@ -276,6 +279,13 @@ namespace UnityEngine
         public float x, y;
         public Vector2(float x, float y) { this.x = x; this.y = y; }
         public static Vector2 zero => new Vector2(0f, 0f);
+        public float sqrMagnitude => x * x + y * y;
+        public float magnitude => (float)Math.Sqrt(sqrMagnitude);
+        public void Normalize() { float m = magnitude; if (m > 1e-5f) { x /= m; y /= m; } else { x = 0f; y = 0f; } }
+        public static Vector2 operator -(Vector2 a, Vector2 b) => new Vector2(a.x - b.x, a.y - b.y);
+        public static Vector2 operator +(Vector2 a, Vector2 b) => new Vector2(a.x + b.x, a.y + b.y);
+        public static Vector2 operator /(Vector2 a, float d) => new Vector2(a.x / d, a.y / d);
+        public override string ToString() => $"({x:0.##}, {y:0.##})";
     }
 
     public struct Vector2Int : IEquatable<Vector2Int>

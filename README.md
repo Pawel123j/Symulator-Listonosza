@@ -1,6 +1,7 @@
 # Postman Simulator (Symulator Listonosza)
 
 [![Logic tests](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/tests.yml)
+[![Android (Unity)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Pawel123j/Symulator-Listonosza/actions/workflows/android.yml)
 [![License: All rights reserved](https://img.shields.io/badge/license-All%20rights%20reserved-red.svg)](LICENSE)
 
 **English** · [Polski](README.pl.md)
@@ -13,12 +14,22 @@ only as a logical layer (world position ↔ cell).
 
 - **Workday loop** as a state machine: briefing → work → summary (`DayStart → Working → DayEnd`),
   with a timer, score by parcel priority, speed bonus, combo and a persistent best score.
+  - **Briefing**: day name, goal and time limit (e.g. "deliver 5 parcels in 5:00"), best score, the
+    day's stops (urgent ones marked) and a controls hint.
+  - **End of day**: goal reached or time up, delivered / undelivered (and how many were left in the
+    bag), score breakdown (parcels, time bonus, streak bonus, longest streak), stars and a
+    **new record** flag.
+  - The postman stands still on both screens; a tap advances only after 0.75 s, so a tap from
+    gameplay cannot skip the summary (Enter / gamepad Start work at once).
 - **Deliveries**: pick-up point, delivery targets bound to address assets, a bag with an optional
   capacity limit, failed parcels at the end of the day.
 - **Mobile controls**: touch joystick on the left half of the screen, tap to interact on the right
-  half, follow camera; keyboard and gamepad work in parallel.
+  half, follow camera; keyboard and gamepad work in parallel. A finger that is on the screen when
+  the day state changes (the tap that closes the briefing, a thumb on the joystick when time runs
+  out) is ignored until lifted. The touch logic lives in `TouchRouter` and is unit-tested.
 - **Feedback**: target beacon, confetti and a procedural sound on delivery, HUD with active parcels
-  and the direction to the nearest target.
+  and the direction to the nearest target, and an on-screen message after every interaction
+  (e.g. "no parcel for this address", "bag full"), so the player on a phone is not left guessing.
 
 ## Tech stack
 
@@ -52,8 +63,8 @@ Design decisions are recorded in [docs/adr](docs/adr/README.en.md).
 
 `tools/LogicTests` compiles the **real** gameplay scripts against a minimal stand-in of the Unity
 API (lifecycle, in-memory `PlayerPrefs`, simulated input, record-only audio/particles) and checks
-the day loop, deliveries, event-channel subscriptions and the build entry scene — 131 checks in
-about 5 seconds. It runs in CI on every push and pull request.
+the day loop, the day screens, touch controls, deliveries, event-channel subscriptions and the
+build entry scene — 229 checks in about 5 seconds. It runs in CI on every push and pull request.
 
 Requirements: .NET SDK 8 (`apt install dotnet-sdk-8.0` or `winget install Microsoft.DotNet.SDK.8`).
 
@@ -85,6 +96,17 @@ Behaviour covered by the tests:
   `Playground.unity`, the same scene `MobileBuild.BuildAndroid` builds (`ScenePath`), and the
   manifest GUID matches the scene's `.meta`.
 
+- briefing and summary screens: a tap is ignored for 0.75 s after they appear (Enter is not),
+  movement is locked on both; the summary report (delivered/undelivered/left in bag, score
+  breakdown that adds up to the score, stars, new record only when beaten) and the exact screen
+  texts, including Polish plural forms and the m:ss clock;
+- every interaction produces an on-screen notice (pick-up, nothing new, bag full, wrong address,
+  delivered);
+- touch: left half = floating joystick scaled by its radius and capped at 1, released on lift or
+  when the finger disappears; a second left finger does not steal it; a right-half tap gives
+  exactly one interaction; the tap that closes the briefing does not also pick up parcels; a
+  thumb held on the joystick when the day ends is ignored until lifted.
+
 These tests do not replace Play Mode or a device test: there is no rendering, physics or real touch
 input.
 
@@ -96,8 +118,17 @@ input.
    its assets use the menu **Listonosz → Zbuduj scenę testową**.
 4. Without a phone: **Game view → Simulator** emulates touch with the mouse.
 
-Android build: menu **Listonosz → Build APK (Android)** or batch mode, see
+Android build and mobile testing (editor Simulator, phone checklist, CI emulator run): see
 [docs/android-build.en.md](docs/android-build.en.md). The APK is signed with the Unity debug key.
+
+### How to play
+
+1. **Briefing** — read the goal and the stops, then tap the screen (or press Enter).
+2. **Work** — walk to the post office (the building with the postal van) with the joystick on the left half of the
+   screen (WASD / left stick) and tap the right half (E / gamepad A) to pick up parcels. The beacon
+   and the HUD arrow point to the nearest stop; tap at the right door to deliver.
+3. **End of day** — reached when every parcel is delivered or the timer hits 0:00. Parcels still in
+   the bag fail. Tap (after a moment) or press Enter for the next day.
 
 ## License
 

@@ -6,9 +6,9 @@ namespace Listonosz.Gameplay
 {
     /// <summary>
     /// Sterowanie dotykowe (mobile) czytane bezpośrednio z <see cref="Touchscreen"/> — bez EventSystem
-    /// ani On-Screen Controls, więc jest odporne i proste. Lewa połowa ekranu = pływający joystick ruchu,
-    /// prawa połowa = tap interakcji. Wynik trafia do <see cref="MobileInput"/>, skąd czytają go gracz,
-    /// serwis dostaw i wizualizacja. Działa równolegle z klawiaturą/padem (do testów w edytorze).
+    /// ani On-Screen Controls. Ten komponent tylko tłumaczy dotyki Input System na <see cref="TouchStage"/>;
+    /// decyzje (lewa połowa = joystick, prawa = tap interakcji, ignorowanie palców trzymanych przy
+    /// zmianie stanu dnia) podejmuje testowalny <see cref="TouchRouter"/>. Działa równolegle z klawiaturą/padem.
     /// </summary>
     public sealed class TouchControls : MonoBehaviour
     {
@@ -16,10 +16,9 @@ namespace Listonosz.Gameplay
         [Min(20f)]
         [SerializeField] private float joystickRadiusPixels = 140f;
 
-        private int _moveTouchId = -1;
-        private Vector2 _moveOrigin;
+        private readonly TouchRouter _router = new TouchRouter();
 
-        private void OnDisable() => ResetMove();
+        private void OnDisable() => _router.ResetMove();
 
         private void Update()
         {
@@ -29,73 +28,35 @@ namespace Listonosz.Gameplay
                 return; // brak ekranu dotykowego (np. desktop bez symulacji) — gra steruje się klawiaturą
             }
 
-            bool moveTouchAlive = false;
-            float halfWidth = Screen.width * 0.5f;
+            _router.JoystickRadiusPixels = joystickRadiusPixels;
+            _router.BeginFrame();
+            float width = Screen.width;
 
             foreach (TouchControl touch in ts.touches)
             {
                 UnityEngine.InputSystem.TouchPhase phase = touch.phase.ReadValue();
-                if (phase == UnityEngine.InputSystem.TouchPhase.None)
+                TouchStage stage;
+                switch (phase)
                 {
-                    continue;
+                    case UnityEngine.InputSystem.TouchPhase.Began:
+                        stage = TouchStage.Began;
+                        break;
+                    case UnityEngine.InputSystem.TouchPhase.Moved:
+                    case UnityEngine.InputSystem.TouchPhase.Stationary:
+                        stage = TouchStage.Held;
+                        break;
+                    case UnityEngine.InputSystem.TouchPhase.Ended:
+                    case UnityEngine.InputSystem.TouchPhase.Canceled:
+                        stage = TouchStage.Ended;
+                        break;
+                    default:
+                        continue;
                 }
 
-                int id = touch.touchId.ReadValue();
-                Vector2 pos = touch.position.ReadValue();
-
-                if (phase == UnityEngine.InputSystem.TouchPhase.Began)
-                {
-                    if (pos.x < halfWidth && _moveTouchId == -1)
-                    {
-                        _moveTouchId = id;
-                        _moveOrigin = pos;
-                        MobileInput.JoystickActive = true;
-                        MobileInput.OriginScreen = pos;
-                        MobileInput.CurrentScreen = pos;
-                    }
-                    else if (pos.x >= halfWidth)
-                    {
-                        MobileInput.QueueInteract();
-                    }
-                }
-
-                if (id == _moveTouchId)
-                {
-                    bool active = phase == UnityEngine.InputSystem.TouchPhase.Began
-                                  || phase == UnityEngine.InputSystem.TouchPhase.Moved
-                                  || phase == UnityEngine.InputSystem.TouchPhase.Stationary;
-
-                    if (active)
-                    {
-                        moveTouchAlive = true;
-                        Vector2 delta = pos - _moveOrigin;
-                        Vector2 v = delta / joystickRadiusPixels;
-                        if (v.sqrMagnitude > 1f)
-                        {
-                            v.Normalize();
-                        }
-
-                        MobileInput.Move = v;
-                        MobileInput.CurrentScreen = pos;
-                    }
-                    else
-                    {
-                        ResetMove();
-                    }
-                }
+                _router.Feed(touch.touchId.ReadValue(), stage, touch.position.ReadValue(), width);
             }
 
-            if (_moveTouchId != -1 && !moveTouchAlive)
-            {
-                ResetMove();
-            }
-        }
-
-        private void ResetMove()
-        {
-            _moveTouchId = -1;
-            MobileInput.Move = Vector2.zero;
-            MobileInput.JoystickActive = false;
+            _router.EndFrame();
         }
     }
 }

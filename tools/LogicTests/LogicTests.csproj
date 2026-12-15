@@ -33,5 +33,8 @@
     <Compile Include="$(Scripts)/Gameplay/InteractableRegistry.cs" />
     <Compile Include="$(Scripts)/Gameplay/MobileInput.cs" />
     <Compile Include="$(Scripts)/Gameplay/DeliveryFeedback.cs" />
+    <Compile Include="$(Scripts)/Gameplay/DayReport.cs" />
+    <Compile Include="$(Scripts)/Gameplay/TouchRouter.cs" />
+    <Compile Include="$(Scripts)/UI/DayScreenText.cs" />
   </ItemGroup>
 </Project>

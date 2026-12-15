@@ -110,6 +110,10 @@ namespace Listonosz.Gameplay
         {
             // Łączymy wejście klawiatura/pad z dotykowym (MobileInput) — działają równolegle.
             Vector2 input = _moveAction.ReadValue<Vector2>() + MobileInput.Move;
+            if (MobileInput.MovementLocked)
+            {
+                input = Vector2.zero; // briefing / podsumowanie dnia: listonosz stoi
+            }
             if (input.sqrMagnitude > 1f)
             {
                 input = input.normalized;

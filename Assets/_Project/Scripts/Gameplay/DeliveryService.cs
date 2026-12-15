@@ -42,6 +42,13 @@ namespace Listonosz.Gameplay
         /// <summary>Zgłaszane przy zmianie obiektu w zasięgu (na potrzeby podpowiedzi interakcji).</summary>
         public event Action<IInteractable> InteractableChanged;
 
+        /// <summary>Komunikat dla gracza po interakcji (np. „Nie masz przesyłki na ten adres").
+        /// Pokazuje go <c>InteractionPromptHud</c>, żeby informacja była widoczna także na telefonie.</summary>
+        public event Action<string> Notice;
+
+        /// <summary>Liczba przesyłek w torbie.</summary>
+        public int CarriedCount => _inventory != null ? _inventory.Count : 0;
+
         /// <summary>Liczba dostaw zaliczonych dotychczas.</summary>
         public int CompletedCount => _completed.Count;
 
@@ -154,16 +161,23 @@ namespace Listonosz.Gameplay
                 }
             }
 
-            Log(added > 0
-                ? $"Odebrano {added} przesyłek (w torbie: {_inventory.Count})."
-                : "Brak nowych przesyłek do odebrania.");
+            if (added > 0)
+            {
+                Tell(_inventory.IsFull
+                    ? $"Odebrano {added} przesyłek — torba pełna ({_inventory.Count})."
+                    : $"Odebrano {added} przesyłek (w torbie: {_inventory.Count}).");
+            }
+            else
+            {
+                Tell(_inventory.IsFull ? "Torba pełna — najpierw coś doręcz." : "Brak nowych przesyłek do odebrania.");
+            }
         }
 
         private void HandleDelivery(DeliveryTarget target)
         {
             if (!target.HasAddress)
             {
-                Log("Cel dostawy bez przypisanego adresu.");
+                Tell("Cel dostawy bez przypisanego adresu.");
                 return;
             }
 
@@ -173,12 +187,12 @@ namespace Listonosz.Gameplay
                 _inventory.Remove(match);
                 _completed.Add(match);
                 onCompleted?.Raise(match);
-                Log($"Dostarczono '{match.Label}' pod {target.Address.DisplayName}. (zaliczone: {_completed.Count})");
+                Tell($"Dostarczono '{match.Label}' pod {target.Address.DisplayName}. (zaliczone: {_completed.Count})");
                 return;
             }
 
             // Brak pasującej przesyłki to nie porażka — tylko informacja zwrotna.
-            Log($"Nie masz przesyłki na adres {target.Address.DisplayName}.");
+            Tell($"Nie masz przesyłki na adres {target.Address.DisplayName}.");
         }
 
         /// <summary>Oznacza przesyłkę jako niedostarczoną (usuwa z torby, podnosi kanał porażki).
@@ -203,6 +217,12 @@ namespace Listonosz.Gameplay
             {
                 FailDelivery(snapshot[i]);
             }
+        }
+
+        private void Tell(string message)
+        {
+            Notice?.Invoke(message);
+            Log(message);
         }
 
         private void Log(string message)

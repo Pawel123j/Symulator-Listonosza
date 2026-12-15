@@ -5,6 +5,24 @@
 Prototyp gry, w której gracz wciela się w listonosza dostarczającego przesyłki po mieście.
 Ruch swobodny (free movement), grid wyłącznie jako warstwa logiczna (mapowanie świata → komórki).
 
+## Jak się gra
+
+1. **Briefing** — nazwa dnia, cel i limit czasu (np. „dostarcz 5 przesyłek w 5:00”), rekord, lista
+   adresów na dziś (pilne oznaczone `[PILNE]`) i podpowiedź sterowania. Dotknij ekranu albo Enter.
+2. **Praca** — joystick na lewej połowie ekranu (WASD / lewa gałka) prowadzi listonosza na pocztę
+   (budynek z furgonetką poczty); tap na prawej połowie (E / A na padzie) odbiera przesyłki i doręcza je pod
+   właściwymi drzwiami. Znacznik i strzałka w HUD wskazują najbliższy cel. Po każdej interakcji na
+   ekranie pojawia się komunikat (np. „Nie masz przesyłki na adres …”, „Torba pełna”).
+3. **Koniec dnia** — gdy wszystko doręczone albo czas spadnie do 0:00. Przesyłki w torbie przepadają.
+   Podsumowanie: cel osiągnięty / czas minął, dostarczone i niedostarczone (ile zostało w torbie),
+   rozbicie wyniku (przesyłki, premia za czas, premia za serię, najdłuższa seria), gwiazdki i
+   **nowy rekord**. Tap (po chwili) albo Enter zaczyna kolejny dzień.
+
+Na briefingu i podsumowaniu listonosz stoi. Tap działa na tych ekranach dopiero po 0,75 s, żeby tap z
+rozgrywki nie przeskoczył wyniku (Enter / Start na padzie działają od razu). Palec trzymany na ekranie
+w chwili zmiany stanu (tap zamykający briefing, kciuk na joysticku, gdy skończy się czas) jest
+ignorowany do podniesienia.
+
 ## Stack (techniczny)
 
 - **Unity 6 — `6000.3.14f1`**, URP 17.3.0 (wersja wykryta na maszynie; pierwotne założenie 2022.3 LTS
@@ -61,7 +79,10 @@ wygeneruje edytor przy pierwszym otwarciu.
 3. *(URP/render)* jeśli scena renderuje się jako Built-in: utwórz *URP Asset (with Renderer)* i
    przypisz w *Project Settings → Graphics* oraz w *Quality*.
 
-### Build na mobile (skrót)
+### Build i test na mobile
+
+Pełna instrukcja (build APK, test w Simulatorze, lista kontrolna na telefonie, przebieg na emulatorze
+w CI): [docs/android-build.md](docs/android-build.md). Skrót:
 - *File → Build Profiles/Settings* → przełącz platformę na **Android** (lub iOS).
 - *Project Settings → Player*: orientacja (np. Landscape), Company/Product Name, Min API.
 - Sterowanie dotykowe działa po włączeniu nowego backendu Input System (krok 2).
@@ -118,9 +139,21 @@ Kod wyjścia `0` = wszystkie asercje przeszły. Kontrakt objęty testami:
   `Playground.unity` i jest to ta sama scena, którą buduje `MobileBuild.BuildAndroid` (stała `ScenePath`);
   GUID w manifeście zgadza się z `.meta` sceny. `Bootstrap.unity` służy tylko do testu Etapu 0 w edytorze.
 
+- ekrany briefingu i podsumowania: tap ignorowany przez 0,75 s od ich pojawienia się (Enter nie),
+  ruch zablokowany; raport dnia (dostarczone / niedostarczone / w torbie, rozbicie wyniku sumujące
+  się do wyniku, gwiazdki, nowy rekord tylko po pobiciu) i dokładne teksty ekranów, z odmianą
+  „przesyłka/przesyłki/przesyłek” i zegarem m:ss;
+- każda interakcja daje komunikat na ekranie (odbiór, brak nowych, pełna torba, zły adres, doręczenie);
+- dotyk (`TouchRouter`): lewa połowa = pływający joystick skalowany promieniem i ograniczony do 1,
+  zwalniany po podniesieniu albo zniknięciu palca; drugi palec po lewej go nie przejmuje; tap po prawej
+  = dokładnie jedna interakcja; tap zamykający briefing nie odbiera przy okazji przesyłek; kciuk
+  trzymany na joysticku, gdy kończy się dzień, jest ignorowany do podniesienia.
+
+Wynik: `PASSED: 229 checks`.
+
 Scenariusz 3-minutowego pokazu: [docs/demo.pl.md](docs/demo.pl.md).
 
-Ograniczenie: to nie zastępuje Play Mode ani testu na urządzeniu (brak renderowania, fizyki, dotyku).
+Ograniczenie: to nie zastępuje Play Mode ani testu na urządzeniu: nie ma renderowania, fizyki ani prawdziwego ekranu dotykowego (testowana jest logika dotyku w `TouchRouter`, nie odczyt z `Touchscreen`).
 
 ## Decyzje architektoniczne
 
